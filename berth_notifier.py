@@ -416,8 +416,11 @@ def parse_board_html(html: str) -> list[BerthVessel]:
     return []
 
 
-def filter_berthed_on_date(vessels: Iterable[BerthVessel], target_date: date) -> list[BerthVessel]:
-    """실행일(target_date) 하루 동안 접안 중이거나 접안 예정인 선박을 추출."""
+def filter_berthed_on_date(
+    vessels: Iterable[BerthVessel],
+    target_date: date,
+) -> list[BerthVessel]:
+    """선석배정 조회일 하루의 접안 또는 접안 예정 선박을 추출합니다."""
     day_start = datetime(target_date.year, target_date.month, target_date.day, 0, 0, tzinfo=KST)
     next_day_start = day_start + timedelta(days=1)
     logger.info(
@@ -454,7 +457,11 @@ def filter_berthed_on_date(vessels: Iterable[BerthVessel], target_date: date) ->
             matched.append(v)
 
     matched.sort(key=lambda x: (TERMINAL_ORDER.get(x.terminal, 99), x.terminal, x.berth_dt or day_start, x.berth))
-    logger.info("실행일(%s) 접안 대상 선박 수: %d척", target_date.isoformat(), len(matched))
+    logger.info(
+        "선석배정 조회일(%s) 접안 대상 선박 수: %d척",
+        target_date.isoformat(),
+        len(matched),
+    )
     return matched
 
 
@@ -492,7 +499,10 @@ def build_discord_payloads(
     header = f"**[인천항 선석배정현황 | {date_label}]** — 총 {total_count}척"
 
     if total_count == 0:
-        empty_text = f"**[인천항 선석배정현황 | {date_label}]**\n실행일 기준 접안 대상 선박이 없습니다."
+        empty_text = (
+            f"**[인천항 선석배정현황 | {date_label}]**\n"
+            "선석배정 조회일 기준 접안 대상 선박이 없습니다."
+        )
         return [{"content": empty_text}]
 
     chunks: list[str] = []
@@ -550,19 +560,23 @@ def send_discord_webhooks(webhook_url: str, payloads: list[dict]) -> None:
 def run(target_date: date | None = None, dry_run: bool = False, verbose: bool = True) -> None:
     setup_logging(verbose=verbose)
     now_kst = datetime.now(KST)
-    effective_date = target_date or now_kst.date()
+
+    execution_date = target_date or now_kst.date()
+    berth_date = execution_date + timedelta(days=1)
+
     logger.info(
-        "실행 시작 | 현재 KST=%s | 조회 기준일=%s | dry_run=%s",
+        "실행 시작 | 현재 KST=%s | 실행일=%s | 선석배정 조회일=%s | dry_run=%s",
         now_kst.strftime("%Y-%m-%d %H:%M:%S"),
-        effective_date,
+        execution_date,
+        berth_date,
         dry_run,
     )
 
-    html = fetch_html(URL, effective_date)
+    html = fetch_html(URL, berth_date)
     all_vessels = parse_board_html(html)
-    berthed_vessels = filter_berthed_on_date(all_vessels, effective_date)
+    berthed_vessels = filter_berthed_on_date(all_vessels, berth_date)
     grouped = group_by_terminal(berthed_vessels)
-    payloads = build_discord_payloads(grouped, effective_date)
+    payloads = build_discord_payloads(grouped, berth_date)
 
     if dry_run:
         for idx, payload in enumerate(payloads, start=1):
