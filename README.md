@@ -2,6 +2,9 @@
 
 인천항 컨테이너 통합정보의 선석배정현황을 조회하여, **실행일의 다음날** 접안 대상 선박을 디스코드 웹훅으로 자동 알리는 Python 스크립트입니다.
 
+<img width="808" height="1086" alt="image" src="https://github.com/user-attachments/assets/e892a72e-efb7-4c66-b460-83f4638ad502" />
+
+
 ## 주요 기능
 
 - 인천항 선석배정현황 텍스트 목록 조회
