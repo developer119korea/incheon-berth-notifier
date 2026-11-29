@@ -477,15 +477,41 @@ def group_by_terminal(vessels: Iterable[BerthVessel]) -> dict[str, list[BerthVes
     return ordered
 
 
-def _build_vessel_line(item: BerthVessel) -> str:
+def _format_clock(raw_text: str) -> str:
+    """접안·출항 시각에서 실제 시각과 예정 여부를 추출합니다."""
+    cleaned = " ".join(raw_text.split())
+    match = re.search(r"(\d{2}:\d{2})", cleaned)
+    if not match:
+        return "미정"
+    return match.group(1)
+
+
+def _berth_sort_key(berth: str) -> tuple:
+    """선석을 자연스러운 순서로 정렬합니다."""
+    parts = re.split(r"(\d+)", berth)
+    return tuple(int(part) if part.isdigit() else part for part in parts)
+
+
+def _build_vessel_lines(item: BerthVessel) -> list[str]:
+    """선사, 선박, 항차와 접안·출항 타임라인을 한눈에 읽기 좋게 구성합니다."""
     carrier_label = item.carrier if item.carrier and item.carrier != "-" else "선사미상"
+    berth_status = "🟡" if item.is_scheduled_berth else "🟢"
+
+    berth_clock = _format_clock(item.berth_raw)
+    berth_label = "접안 예정" if item.is_scheduled_berth else "접안"
+
+    depart_is_scheduled = "(예정)" in item.depart_raw
+    depart_status = "🟡" if depart_is_scheduled else "🔵"
+    depart_clock = _format_clock(item.depart_raw)
+    depart_label = "출항 예정" if depart_is_scheduled else "출항"
+
     voyage_info = f" · `{item.voyage}`" if item.voyage else ""
-    bitt_info = f" `{item.bitt}`" if item.bitt else ""
-    qty_info = f"양하 {item.discharge_van} / 적하 {item.load_van}"
-    return (
-        f"• **[{item.berth}선석]** **{carrier_label}** ({item.vessel_name}){voyage_info}{bitt_info}\n"
-        f"   접안: `{item.berth_raw}` | 출항: `{item.depart_raw}` | {qty_info}"
-    )
+    bitt_info = f" · Bitt `{item.bitt}`" if item.bitt else ""
+
+    return [
+        f"• **{carrier_label}** · {item.vessel_name}{voyage_info}{bitt_info}",
+        f"  {berth_status} {berth_label} `{berth_clock}` ━━━ {depart_status} {depart_label} `{depart_clock}` · 양하 {item.discharge_van} / 적하 {item.load_van}",
+    ]
 
 
 def build_discord_payloads(
@@ -510,7 +536,16 @@ def build_discord_payloads(
 
     for terminal, items in grouped.items():
         terminal_header = f"\n**[{terminal} 터미널]** ({len(items)}척)"
-        candidate_lines = [terminal_header] + [_build_vessel_line(item) for item in items]
+        candidate_lines = [terminal_header]
+
+        berth_groups: dict[str, list[BerthVessel]] = defaultdict(list)
+        for item in items:
+            berth_groups[item.berth].append(item)
+
+        for berth in sorted(berth_groups, key=_berth_sort_key):
+            candidate_lines.append(f"\n**⚓ {berth}선석**")
+            for item in berth_groups[berth]:
+                candidate_lines.append("\n".join(_build_vessel_lines(item)))
 
         for line in candidate_lines:
             prospective = "\n".join(current_lines + [line])
@@ -560,10 +595,8 @@ def send_discord_webhooks(webhook_url: str, payloads: list[dict]) -> None:
 def run(target_date: date | None = None, dry_run: bool = False, verbose: bool = True) -> None:
     setup_logging(verbose=verbose)
     now_kst = datetime.now(KST)
-
     execution_date = target_date or now_kst.date()
     berth_date = execution_date + timedelta(days=1)
-
     logger.info(
         "실행 시작 | 현재 KST=%s | 실행일=%s | 선석배정 조회일=%s | dry_run=%s",
         now_kst.strftime("%Y-%m-%d %H:%M:%S"),
