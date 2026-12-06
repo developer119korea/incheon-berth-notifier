@@ -10,6 +10,11 @@ venv/
 env/
 ENV/
 
+# Cloudflare Workers
+.wrangler/
+node_modules/
+.dev.vars*
+
 # Environment variables & secrets
 .env
 .env.*

@@ -1,6 +1,6 @@
 # 인천항 선석배정 디스코드 알림봇
 
-인천항 컨테이너 통합정보의 선석배정현황을 조회하여, **실행일의 다음날** 접안 대상 선박을 디스코드 웹훅으로 자동 알리는 Python 스크립트입니다.
+인천항 컨테이너 통합정보의 선석배정현황을 조회하여, **실행일의 다음날** 접안 대상 선박을 디스코드 웹훅으로 자동 알리는 Python 애플리케이션입니다. 정기 실행은 Cloudflare Workers Cron Trigger를 사용합니다.
 
 <img width="808" height="1086" alt="image" src="https://github.com/user-attachments/assets/e892a72e-efb7-4c66-b460-83f4638ad502" />
 
@@ -33,6 +33,7 @@
 - macOS 또는 기타 POSIX 환경
 - 디스코드 Incoming Webhook URL
 - 인터넷 연결
+- Cloudflare Workers 사용을 위한 `uv` 및 Node.js
 
 사용 라이브러리:
 
@@ -52,7 +53,7 @@ source .venv/bin/activate
 ### 2. 의존성 설치
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-local.txt
 ```
 
 ## 디스코드 웹훅 설정
@@ -136,6 +137,48 @@ python berth_notifier.py --dry-run --quiet 2026-11-29
 python berth_notifier.py [YYYY-MM-DD] [--dry-run] [--quiet]
 ```
 
+## Cloudflare Workers 배포
+
+Worker는 Python Workers 런타임에서 기존 파싱·필터링 코드를 재사용합니다. 의존성은 `pyproject.toml`로 관리하며, `pywrangler`가 루트의 `requirements.txt`를 거부하므로 로컬 실행용 의존성 파일은 `requirements-local.txt`로 분리했습니다. Cron은 UTC 기준 `0 11 * * *`이며 한국 시간 매일 20:00에 실행됩니다.
+
+1. [Cloudflare 대시보드](https://dash.cloudflare.com/)에서 계정에 로그인합니다.
+2. 프로젝트 루트에서 의존성을 설치하고 로컬 Worker를 실행합니다.
+
+   ```bash
+   uv sync
+   uv run pywrangler dev
+   ```
+
+   로컬 테스트가 필요하면 `.dev.vars` 파일에 테스트용 Discord 웹훅을 설정합니다. 이 파일은 Git에서 무시됩니다.
+
+   ```dotenv
+   DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/WEBHOOK_ID/WEBHOOK_TOKEN
+   ```
+
+3. 별도 터미널에서 로컬 scheduled handler를 실행해 동작을 확인합니다. 이 호출은 실제 Discord 메시지를 전송하므로 테스트용 채널을 사용하세요.
+
+   ```bash
+   curl "http://localhost:8787/cdn-cgi/local/scheduled?format=json"
+   ```
+
+4. Discord 웹훅을 Cloudflare Secret으로 등록합니다.
+
+   ```bash
+   uv run pywrangler secret put DISCORD_WEBHOOK_URL
+   ```
+
+   입력 프롬프트에 실제 웹훅 URL을 붙여 넣습니다. URL을 소스 파일, 설정 파일 또는 커밋된 변수에 저장하지 마세요.
+
+5. Worker와 Cron Trigger를 배포합니다.
+
+   ```bash
+   uv run pywrangler deploy
+   ```
+
+Cron Trigger 변경은 전파에 최대 15분이 걸릴 수 있습니다. 배포 직후 예약 실행이 누락될 수 있으므로 다음 실행 시간 이후 Cloudflare 대시보드의 Worker 로그와 Cron 이벤트를 확인하세요.
+
+기존 GitHub Actions 스케줄 워크플로는 제거했습니다. `berth_notifier.py`는 로컬 실행 및 드라이런용으로 유지합니다.
+
 ## 조회 및 필터링 규칙
 
 스크립트는 실행일의 다음날을 선석배정 조회일로 설정하고, 인천항 선석배정 텍스트 목록을 조회합니다. 예를 들어 실행일이 `2026-11-29`이면 조회일은 `2026-11-30`입니다.
@@ -216,7 +259,10 @@ python berth_notifier.py --dry-run
 ```text
 .
 ├── berth_notifier.py  # 페이지 조회, 파싱, 필터링, 디스코드 전송
-├── requirements.txt   # Python 의존성
+├── worker.py          # Cloudflare Workers scheduled handler
+├── wrangler.jsonc     # Worker 및 Cron Trigger 설정
+├── pyproject.toml     # Python Workers 의존성
+├── requirements-local.txt  # 로컬 Python 실행 의존성
 ├── .env.example       # 환경변수 예시
 └── README.md          # 프로젝트 사용 문서
 ```
@@ -224,5 +270,6 @@ python berth_notifier.py --dry-run
 ## 주의사항
 
 - 디스코드 웹훅 URL은 비밀 값입니다.
+- Worker 배포 전 `DISCORD_WEBHOOK_URL`을 Cloudflare Secret으로 등록해야 합니다.
 - 인천항 웹페이지의 구조나 항목명은 변경될 수 있습니다.
 - 실행 전 항상 `--dry-run`으로 조회 결과를 확인하는 것을 권장합니다.

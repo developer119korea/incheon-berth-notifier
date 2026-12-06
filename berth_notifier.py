@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable
 
-import requests
 from bs4 import BeautifulSoup
 
 URL = "https://scon.icpa.or.kr/vescall/list.do?menuKey=19"
@@ -107,6 +106,8 @@ def split_multiline_cell(td) -> tuple[str, str]:
 
 
 def fetch_html(url: str = URL, target_date: date | None = None) -> str:
+    import requests
+
     logger.info("페이지 요청 시작: %s", url)
     headers = {
         "User-Agent": (
@@ -581,6 +582,8 @@ def get_discord_webhook_url() -> str:
 
 
 def send_discord_webhooks(webhook_url: str, payloads: list[dict]) -> None:
+    import requests
+
     total = len(payloads)
     logger.info("디스코드 웹훅 발송 시작 (%s, 총 %d건)", _mask_webhook_url(webhook_url), total)
     for idx, payload in enumerate(payloads, start=1):
